@@ -11,6 +11,7 @@ export function MarvelDashboard() {
   const [deleteModeId, setDeleteModeId] = useState<string | null>(null);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const pressTimer = useRef<NodeJS.Timeout | null>(null);
+  const isLongPress = useRef(false);
   const apiKey = (import.meta as any).env?.VITE_TMDB_API_KEY;
 
   useEffect(() => {
@@ -38,6 +39,11 @@ export function MarvelDashboard() {
     debounceRef.current = setTimeout(async () => {
       try {
         const res = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=${apiKey}&query=${encodeURIComponent(q)}&include_adult=false`);
+        if (!res.ok) {
+           const text = await res.text();
+           console.error("TMDB API error:", text);
+           throw new Error("Network response was not ok");
+        }
         const data = await res.json();
         const filtered = (data.results || []).filter((r: any) => r.media_type === 'movie' || r.media_type === 'tv');
         setResults(filtered.slice(0, 5));
@@ -131,21 +137,38 @@ export function MarvelDashboard() {
             key={media.id}
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="relative aspect-[2/3] rounded-2xl overflow-hidden group border border-white/10 shadow-lg cursor-pointer"
+            className="relative aspect-[2/3] rounded-2xl overflow-hidden group border border-white/10 shadow-lg cursor-pointer select-none [-webkit-touch-callout:none]"
             onPointerDown={(e) => {
               e.stopPropagation();
+              isLongPress.current = false;
               pressTimer.current = setTimeout(() => {
+                isLongPress.current = true;
                 setDeleteModeId(media.id);
               }, 500);
             }}
-            onPointerUp={() => {
+            onPointerUp={(e) => {
               if (pressTimer.current) clearTimeout(pressTimer.current);
             }}
             onPointerLeave={() => {
               if (pressTimer.current) clearTimeout(pressTimer.current);
             }}
-            onClick={() => {
-              if (deleteModeId) setDeleteModeId(null);
+            onPointerCancel={() => {
+              if (pressTimer.current) clearTimeout(pressTimer.current);
+            }}
+            onClick={(e) => {
+              e.nativeEvent.stopImmediatePropagation();
+              if (isLongPress.current) {
+                isLongPress.current = false;
+                return;
+              }
+              if (deleteModeId) {
+                e.stopPropagation();
+                setDeleteModeId(null);
+                return;
+              }
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
             }}
           >
             <img referrerPolicy="no-referrer" src={media.poster} alt={media.title} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" />

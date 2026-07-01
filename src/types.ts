@@ -12,6 +12,7 @@ export interface Anime {
   favoriteCharacters: Character[];
   progress?: string;
   status?: 'Completed' | 'Watching' | 'Dropped' | 'Complete' | 'On going' | 'Stopped';
+  seasons?: Anime[];
 }
 
 export interface Character {

@@ -75,8 +75,19 @@ export function AnimeDashboard() {
               await new Promise(r => setTimeout(r, 1000));
               return fetchAnime(query, retries - 1);
             }
-            if (!res.ok) return null;
-            const json = await res.json();
+            if (!res.ok) {
+              const text = await res.text();
+              console.error("Anilist search error:", text);
+              return null;
+            }
+            let json;
+            try {
+              json = await res.json();
+            } catch (err) {
+              console.error("Failed to parse Anilist JSON:", err);
+              return null;
+            }
+            
             return json.data.Page.media.map((m: any) => ({
               mal_id: m.idMal || m.id, // Fallback to Anilist ID if no MAL ID
               anilist_id: m.id,
@@ -184,7 +195,7 @@ export function AnimeDashboard() {
             key={anime.id}
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="relative aspect-[2/3] rounded-2xl overflow-hidden group border border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.5)] cursor-pointer"
+            className="relative aspect-[2/3] rounded-2xl overflow-hidden group border border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.5)] cursor-pointer select-none [-webkit-touch-callout:none]"
             onPointerDown={(e) => {
               e.stopPropagation();
               isLongPress.current = false;
@@ -256,14 +267,117 @@ export function AnimeDashboard() {
 }
 
 export function AnimeDetailsModal({ anime: initialAnime, onClose }: { anime: Anime; onClose: () => void }) {
-  const { watchedAnime, addFavoriteCharacter, removeFavoriteCharacter, updateAnimeProgress, updateAnimeStatus } = useApp();
+  const { watchedAnime, addFavoriteCharacter, removeFavoriteCharacter, updateAnimeProgress, updateAnimeStatus, addAnimeSeason, removeAnimeSeason } = useApp();
   const anime = watchedAnime.find(a => a.id === initialAnime.id) || initialAnime;
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [allCharacters, setAllCharacters] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
+  
+  const [isAddingSeason, setIsAddingSeason] = useState(false);
+  const [seasonSearchQuery, setSeasonSearchQuery] = useState('');
+  const [seasonResults, setSeasonResults] = useState<any[]>([]);
+  const [allSeasons, setAllSeasons] = useState<any[]>([]);
+  const [isSearchingSeasons, setIsSearchingSeasons] = useState(false);
+
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isAddingSeason) return;
+    const fetchRelations = async () => {
+      setIsSearchingSeasons(true);
+      try {
+        const query = `
+          query {
+            Media(idMal: ${anime.id}, type: ANIME) {
+              relations {
+                edges {
+                  relationType
+                  node {
+                    idMal
+                    type
+                    format
+                    title { english romaji }
+                    coverImage { large }
+                  }
+                }
+              }
+            }
+          }
+        `;
+        const res = await fetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ query })
+        });
+        
+        let json;
+        if (!res.ok) {
+           const text = await res.text();
+           console.error("Anilist API error:", text);
+           throw new Error("Network response was not ok");
+        }
+        json = await res.json();
+        
+        if (!json.data?.Media) {
+          const fallbackQuery = query.replace('idMal:', 'id:');
+          const resFallback = await fetch('https://graphql.anilist.co', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ query: fallbackQuery })
+          });
+          if (!resFallback.ok) {
+             const textFallback = await resFallback.text();
+             console.error("Anilist API fallback error:", textFallback);
+             throw new Error("Network response was not ok");
+          }
+          json = await resFallback.json();
+        }
+
+        let related = [];
+        if (json.data?.Media?.relations?.edges) {
+          related = json.data.Media.relations.edges
+            .filter((e: any) => e.node.idMal && e.node.type === 'ANIME')
+            .map((e: any) => ({
+              mal_id: e.node.idMal,
+              title: e.node.title.english || e.node.title.romaji,
+              images: { jpg: { image_url: e.node.coverImage.large } }
+            }));
+          // deduplicate
+          related = related.filter((v: any, i: number, a: any[]) => a.findIndex(t => t.mal_id === v.mal_id) === i);
+        }
+        setAllSeasons(related);
+        setSeasonResults(related);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setIsSearchingSeasons(false);
+      }
+    };
+    fetchRelations();
+  }, [isAddingSeason, anime.id]);
+
+  useEffect(() => {
+    if (!seasonSearchQuery.trim()) {
+      setSeasonResults(allSeasons);
+    } else {
+      const lower = seasonSearchQuery.toLowerCase();
+      setSeasonResults(allSeasons.filter(s => s.title.toLowerCase().includes(lower)));
+    }
+  }, [seasonSearchQuery, allSeasons]);
+
+  const handleAddSeason = (r: any) => {
+    addAnimeSeason(anime.id, {
+      id: String(r.mal_id),
+      title: r.title_english || r.title,
+      poster: r.images?.jpg?.large_image_url || r.images?.jpg?.image_url,
+      tier: 'UNRANKED',
+      favoriteCharacters: []
+    });
+    setSeasonSearchQuery('');
+    setIsAddingSeason(false);
+  };
 
   useEffect(() => {
     window.history.pushState({ modalOpen: true }, '');
@@ -275,10 +389,6 @@ export function AnimeDetailsModal({ anime: initialAnime, onClose }: { anime: Ani
       window.removeEventListener('popstate', onPopState);
     };
   }, []);
-
-  const handleManualClose = () => {
-    window.history.back();
-  };
 
   useEffect(() => {
     if (isAdding && searchInputRef.current) {
@@ -321,7 +431,15 @@ export function AnimeDetailsModal({ anime: initialAnime, onClose }: { anime: Ani
             variables: { idMal: parseInt(anime.id) }
           })
         });
-        const json = await res.json();
+        
+        let json;
+        if (!res.ok) {
+           const text = await res.text();
+           console.error("Anilist API error:", text);
+           throw new Error("Network response was not ok");
+        }
+        json = await res.json();
+        
         if (json.data && json.data.Media && json.data.Media.characters) {
           const mappedChars = json.data.Media.characters.edges.map((edge: any) => ({
             role: edge.role,
@@ -340,6 +458,11 @@ export function AnimeDetailsModal({ anime: initialAnime, onClose }: { anime: Ani
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
             body: JSON.stringify({ query: fallbackQuery, variables: { idMal: parseInt(anime.id) } })
           });
+          if (!resFallback.ok) {
+             const textFallback = await resFallback.text();
+             console.error("Anilist API fallback error:", textFallback);
+             throw new Error("Network response was not ok");
+          }
           const jsonFallback = await resFallback.json();
           if (jsonFallback.data && jsonFallback.data.Media) {
             const mappedCharsFallback = jsonFallback.data.Media.characters.edges.map((edge: any) => ({
@@ -402,7 +525,7 @@ export function AnimeDetailsModal({ anime: initialAnime, onClose }: { anime: Ani
         <div className="relative h-64 flex-shrink-0">
           <img referrerPolicy="no-referrer" src={anime.banner || anime.poster} alt="Banner" className="w-full h-full object-cover opacity-40 mix-blend-screen" />
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-transparent" />
-          <button onClick={handleManualClose} className="absolute top-safe-top mt-4 left-4 p-3 bg-black/60 backdrop-blur-md rounded-full text-white z-50 shadow-lg border border-white/10 hover:bg-white/20 transition-colors">
+          <button onClick={() => window.history.back()} className="absolute top-safe-top mt-4 left-4 p-3 bg-black/60 backdrop-blur-md rounded-full text-white z-50 shadow-lg border border-white/10 hover:bg-white/20 transition-colors">
             <ChevronLeft size={24} />
           </button>
         </div>
@@ -439,18 +562,64 @@ export function AnimeDetailsModal({ anime: initialAnime, onClose }: { anime: Ani
           </div>
         </div>
 
-        <div className="px-4 mb-8">
-          <h3 className="text-sm font-black text-cyan-400 uppercase tracking-widest border-b border-cyan-900/30 pb-2 mb-4">What I Have Watched</h3>
-          <textarea
-            value={anime.progress || ''}
-            onChange={(e) => updateAnimeProgress(anime.id, e.target.value)}
-            placeholder="E.g. Watched Season 1 and Season 2..."
-            rows={2}
-            className="w-full bg-slate-900/80 border border-cyan-900/50 rounded-2xl py-3 px-4 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 transition-colors shadow-inner resize-none"
-          />
+        <div className="px-4 mt-8 relative z-50">
+          <div className="flex justify-between items-center mb-4 border-b border-cyan-900/30 pb-2">
+            <h3 className="text-sm font-black text-cyan-400 uppercase tracking-widest">Seasons & Arcs</h3>
+            <button onClick={() => setIsAddingSeason(!isAddingSeason)} className="text-xs uppercase tracking-widest font-bold text-white bg-cyan-600 px-3 py-1 rounded hover:bg-cyan-500 transition-colors">
+              {isAddingSeason ? 'Close' : 'Add'}
+            </button>
+          </div>
+          
+          <AnimatePresence>
+            {isAddingSeason && (
+              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="relative mb-8 z-50 overflow-visible">
+                <input
+                  type="text"
+                  placeholder={isSearchingSeasons ? "Loading seasons..." : "Filter seasons or arcs..."}
+                  value={seasonSearchQuery}
+                  onChange={(e) => setSeasonSearchQuery(e.target.value)}
+                  className="w-full bg-slate-900/80 border border-cyan-900/50 rounded-2xl py-4 px-5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 transition-colors shadow-inner"
+                />
+                {seasonResults.length > 0 && (
+                  <div className="absolute top-full left-0 right-0 mt-3 bg-slate-800 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl max-h-60 overflow-y-auto z-50 pointer-events-auto">
+                    {seasonResults.map((s) => (
+                      <div key={s.mal_id} onClick={() => handleAddSeason(s)} className="flex gap-4 p-3 hover:bg-slate-700 items-center border-b border-white/5 last:border-0 cursor-pointer transition-colors">
+                        <img referrerPolicy="no-referrer" src={s.images?.jpg?.image_url} alt={s.title} className="w-12 h-16 rounded-md object-cover border border-slate-600" />
+                        <div className="flex-1 flex flex-col justify-center">
+                          <span className="text-sm font-bold text-white line-clamp-2">
+                            {s.title}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="flex flex-col gap-3">
+            {(anime.seasons || []).map((s) => (
+              <div key={s.id} className="flex gap-4 items-center bg-slate-900/50 p-3 rounded-xl border border-white/5 relative group">
+                <img referrerPolicy="no-referrer" src={s.poster} alt={s.title} className="w-12 h-16 rounded-md object-cover border-2 border-cyan-900/50 flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-sm font-bold text-white truncate leading-tight">{s.title}</h4>
+                </div>
+                <button 
+                  onClick={() => removeAnimeSeason(anime.id, s.id)}
+                  className="bg-red-500 text-white rounded-full p-2 opacity-0 group-hover:opacity-100 transition-opacity shadow-md ml-2 flex-shrink-0"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+            {(anime.seasons || []).length === 0 && (
+              <div className="text-slate-500/50 text-xs uppercase tracking-widest w-full text-center py-4 font-bold">No seasons or arcs added.</div>
+            )}
+          </div>
         </div>
 
-        <div className="px-4">
+        <div className="px-4 mt-8 pb-12 relative z-40">
           <div className="flex justify-between items-center mb-4 border-b border-cyan-900/30 pb-2">
             <h3 className="text-sm font-black text-cyan-400 uppercase tracking-widest">Favourite Characters</h3>
             <button onClick={() => setIsAdding(!isAdding)} className="text-xs uppercase tracking-widest font-bold text-white bg-cyan-600 px-3 py-1 rounded hover:bg-cyan-500 transition-colors">
@@ -467,8 +636,7 @@ export function AnimeDetailsModal({ anime: initialAnime, onClose }: { anime: Ani
                   placeholder={isLoading ? "Loading universe data..." : "Search characters in this anime..."}
                   value={searchQuery}
                   onChange={handleSearch}
-                  disabled={isLoading}
-                  className="w-full bg-slate-900/80 border border-cyan-900/50 rounded-2xl py-4 px-5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 transition-colors disabled:opacity-50 shadow-inner"
+                  className="w-full bg-slate-900/80 border border-cyan-900/50 rounded-2xl py-4 px-5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-500 transition-colors shadow-inner"
                 />
                 {results.length > 0 && searchQuery.length >= 2 && (
                   <div className="absolute top-full left-0 right-0 mt-3 bg-slate-800 border border-slate-700 rounded-2xl overflow-hidden shadow-2xl max-h-60 overflow-y-auto z-50 pointer-events-auto">

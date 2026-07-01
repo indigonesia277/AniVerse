@@ -89,6 +89,7 @@ export function AvatarCropModal({ imageSrc, onClose, onCropComplete }: AvatarCro
             aspect={1}
             cropShape="round"
             showGrid={false}
+            restrictPosition={false}
             onCropChange={setCrop}
             onCropComplete={onCropCompleteHandler}
             onZoomChange={setZoom}

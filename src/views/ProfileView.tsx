@@ -9,7 +9,14 @@ const FRAMES = [
   { id: 'neon-cyan', label: 'Neon Cyan', class: 'border-cyan-400 shadow-[0_0_15px_rgba(34,211,238,0.5)]' },
   { id: 'neon-red', label: 'Neon Red', class: 'border-red-500 shadow-[0_0_15px_rgba(239,68,68,0.5)]' },
   { id: 'gold', label: 'Legendary Gold', class: 'border-yellow-400 shadow-[0_0_15px_rgba(250,204,21,0.5)]' },
-  { id: 'purple', label: 'Void Purple', class: 'border-purple-500 shadow-[0_0_15px_rgba(168,85,247,0.5)]' }
+  { id: 'purple', label: 'Void Purple', class: 'border-purple-500 shadow-[0_0_15px_rgba(168,85,247,0.5)]' },
+  { id: 'neon-green', label: 'Neon Green', class: 'border-green-400 shadow-[0_0_15px_rgba(74,222,128,0.5)]' },
+  { id: 'neon-pink', label: 'Neon Pink', class: 'border-pink-500 shadow-[0_0_15px_rgba(236,72,153,0.5)]' },
+  { id: 'neon-blue', label: 'Neon Blue', class: 'border-blue-500 shadow-[0_0_15px_rgba(59,130,246,0.5)]' },
+  { id: 'neon-orange', label: 'Neon Orange', class: 'border-orange-500 shadow-[0_0_15px_rgba(249,115,22,0.5)]' },
+  { id: 'neon-yellow', label: 'Neon Yellow', class: 'border-yellow-300 shadow-[0_0_15px_rgba(253,224,71,0.5)]' },
+  { id: 'neon-teal', label: 'Neon Teal', class: 'border-teal-400 shadow-[0_0_15px_rgba(45,212,191,0.5)]' },
+  { id: 'neon-violet', label: 'Neon Violet', class: 'border-violet-500 shadow-[0_0_15px_rgba(139,92,246,0.5)]' }
 ];
 
 export function ProfileView({ onBack }: { onBack?: () => void }) {

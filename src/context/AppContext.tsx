@@ -23,6 +23,8 @@ interface AppContextType extends AppState {
   updateProfile: (profile: Partial<UserProfile>) => void;
   updateAnimeProgress: (id: string, progress: string) => void;
   updateAnimeStatus: (id: string, status: Anime['status']) => void;
+  addAnimeSeason: (parentId: string, season: Anime) => void;
+  removeAnimeSeason: (parentId: string, seasonId: string) => void;
 }
 
 const defaultState: AppState = {
@@ -56,16 +58,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const docSnap = await getDoc(docRef);
           if (docSnap.exists()) {
             const data = docSnap.data();
-            setState(prev => ({
-              ...prev,
-              ...data,
-              watchedAnime: data.watchedAnime || [],
-              marvelMedia: data.marvelMedia || [],
-              profile: data.profile || prev.profile,
-              universe: data.universe || prev.universe,
-            }));
+            setState(prev => {
+              const mergedProfile = data.profile || prev.profile;
+              if (mergedProfile.name === 'Explorer' && currentUser.displayName) {
+                mergedProfile.name = currentUser.displayName;
+              }
+              if (mergedProfile.avatar === 'https://api.dicebear.com/7.x/avataaars/svg?seed=Explorer' && currentUser.photoURL) {
+                mergedProfile.avatar = currentUser.photoURL;
+              }
+              return {
+                ...prev,
+                ...data,
+                watchedAnime: data.watchedAnime || [],
+                marvelMedia: data.marvelMedia || [],
+                profile: mergedProfile,
+                universe: data.universe || prev.universe,
+              };
+            });
           } else {
-            await setDoc(docRef, state);
+            const newProfile = { ...state.profile };
+            if (currentUser.displayName) newProfile.name = currentUser.displayName;
+            if (currentUser.photoURL) newProfile.avatar = currentUser.photoURL;
+            const newState = { ...state, profile: newProfile };
+            setState(newState);
+            await setDoc(docRef, newState);
           }
         } catch (error) {
           console.error("Error fetching user data", error);
@@ -236,6 +252,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     watchedAnime: s.watchedAnime.map((a) => (a.id === id ? { ...a, status } : a)),
   }));
 
+  const addAnimeSeason = (parentId: string, season: Anime) => setState((s) => ({
+    ...s,
+    watchedAnime: s.watchedAnime.map((a) => {
+      if (a.id === parentId) {
+        if ((a.seasons || []).find((se) => se.id === season.id)) return a;
+        return { ...a, seasons: [...(a.seasons || []), season] };
+      }
+      return a;
+    }),
+  }));
+
+  const removeAnimeSeason = (parentId: string, seasonId: string) => setState((s) => ({
+    ...s,
+    watchedAnime: s.watchedAnime.map((a) => {
+      if (a.id === parentId) {
+        return { ...a, seasons: (a.seasons || []).filter(se => se.id !== seasonId) };
+      }
+      return a;
+    }),
+  }));
+
   return (
     <AppContext.Provider
       value={{
@@ -258,6 +295,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateProfile,
         updateAnimeProgress,
         updateAnimeStatus,
+        addAnimeSeason,
+        removeAnimeSeason,
       }}
     >
       {children}
